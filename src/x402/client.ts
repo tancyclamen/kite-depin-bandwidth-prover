@@ -1,17 +1,49 @@
 import crypto from "crypto";
 import { X402PaymentRequirement, X402Receipt } from "../types";
 
+/**
+ * Client-side handler for the x402 payment flow used by relayers to pay for
+ * bandwidth proof-of-transit requests.
+ *
+ * The handler parses a `WWW-Authenticate` challenge returned with an HTTP 402
+ * response, builds a locally signed receipt that satisfies the challenge, and
+ * exposes a payee-side verification helper.
+ *
+ * Receipts are authenticated with an HMAC-SHA256 keyed by `privateKey`; this is
+ * a shared-secret scheme suitable for trusted relayer/payee pairs, not for
+ * open on-chain settlement.
+ */
 export class X402PaymentHandler {
   private readonly privateKey: string;
   public readonly accountAddress: string;
 
+  /**
+   * @param privateKey Secret used as the HMAC key when signing receipts.
+   * @param accountAddress Payer address recorded as `receipt.payer` and bound
+   *   into the signed digest.
+   */
   constructor(privateKey: string, accountAddress: string) {
     this.privateKey = privateKey;
     this.accountAddress = accountAddress;
   }
 
   /**
-   * Parse WWW-Authenticate header from HTTP 402 Payment Required response
+   * Parse a `WWW-Authenticate` header from an HTTP 402 Payment Required
+   * response into a structured payment requirement.
+   *
+   * The header is expected as a comma-separated list of `key=value` pairs, for
+   * example:
+   * `x402 payee=0xabc, amount=1000, token=0xdef, nonce=n1, expiry=1700000000000`.
+   * Surrounding quotes on values are stripped. `scheme`, `chainId` and
+   * `network` default to `x402`, `2368` and `kite-testnet` respectively and are
+   * not overridable from the header.
+   *
+   * @param headerValue Raw `WWW-Authenticate` header value.
+   * @returns The parsed requirement, including `payee`, `amount`, `nonce` and
+   *   `expiry` (plus `tokenAddress` when a `token` field is present).
+   * @throws Error if the header is empty, if `amount` is not a valid integer
+   *   (parsed as `BigInt`), if `expiry` is not a finite integer, or if any of
+   *   the required fields (`payee`, `amount`, `nonce`, `expiry`) is missing.
    */
   public parseChallenge(headerValue: string): X402PaymentRequirement {
     if (typeof headerValue !== "string" || headerValue.trim().length === 0) {
@@ -59,7 +91,15 @@ export class X402PaymentHandler {
   }
 
   /**
-   * Generates a signed cryptographic receipt satisfying the x402 challenge
+   * Generate a signed cryptographic receipt satisfying the x402 challenge.
+   *
+   * A random `receiptId` and the current timestamp are bound together with the
+   * payer, payee, amount and nonce into a digest, which is signed with
+   * HMAC-SHA256 using the configured `privateKey`.
+   *
+   * @param req Payment requirement previously produced by {@link parseChallenge}.
+   * @returns A receipt containing the payer address, payee, amount, timestamp
+   *   and hex-encoded signature.
    */
   public generateReceipt(req: X402PaymentRequirement): X402Receipt {
     const receiptId = `rcpt_${crypto.randomBytes(12).toString("hex")}`;
@@ -78,7 +118,20 @@ export class X402PaymentHandler {
   }
 
   /**
-   * Verifies receipt authenticity on payee side
+   * Verify receipt authenticity on the payee side.
+   *
+   * Checks that the receipt matches the requirement's payee (case-insensitive),
+   * that both amounts are `bigint` and the receipt covers at least the required
+   * amount, that the requirement has not expired, and that a non-empty
+   * signature is present.
+   *
+   * Note: this helper does not recompute the HMAC signature; callers that need
+   * full cryptographic verification must validate `receipt.signature` against
+   * the shared secret themselves.
+   *
+   * @param receipt Receipt produced by {@link generateReceipt}.
+   * @param req Payment requirement the receipt is being checked against.
+   * @returns `true` when all checks pass, otherwise `false`.
    */
   public verifyReceipt(receipt: X402Receipt, req: X402PaymentRequirement): boolean {
     if (!receipt || !req) return false;
