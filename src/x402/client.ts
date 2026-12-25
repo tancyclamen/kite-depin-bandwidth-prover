@@ -135,11 +135,35 @@ export class X402PaymentHandler {
    */
   public verifyReceipt(receipt: X402Receipt, req: X402PaymentRequirement): boolean {
     if (!receipt || !req) return false;
+    if (!this.payeeMatches(receipt, req)) return false;
+    if (!this.amountCoversRequirement(receipt, req)) return false;
+    if (!this.isWithinExpiry(req)) return false;
+    return Boolean(receipt.signature && receipt.signature.length > 0);
+  }
+
+  /**
+   * Case-insensitive check that the receipt's payee matches the requirement's.
+   */
+  private payeeMatches(receipt: X402Receipt, req: X402PaymentRequirement): boolean {
     if (typeof receipt.payee !== "string" || typeof req.payee !== "string") return false;
-    if (receipt.payee.toLowerCase() !== req.payee.toLowerCase()) return false;
+    return receipt.payee.toLowerCase() === req.payee.toLowerCase();
+  }
+
+  /**
+   * Check that both amounts are `bigint`, non-negative, and that the receipt
+   * covers at least the required amount.
+   */
+  private amountCoversRequirement(receipt: X402Receipt, req: X402PaymentRequirement): boolean {
     if (typeof receipt.amount !== "bigint" || typeof req.amount !== "bigint") return false;
     if (receipt.amount < 0n || receipt.amount < req.amount) return false;
-    if (!Number.isFinite(req.expiry) || Date.now() > req.expiry) return false;
-    return Boolean(receipt.signature && receipt.signature.length > 0);
+    return true;
+  }
+
+  /**
+   * Check that the requirement's expiry is a finite timestamp in the future.
+   */
+  private isWithinExpiry(req: X402PaymentRequirement): boolean {
+    if (!Number.isFinite(req.expiry)) return false;
+    return Date.now() <= req.expiry;
   }
 }
