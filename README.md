@@ -3,7 +3,7 @@
 [![KiteAI Ecosystem](https://img.shields.io/badge/Ecosystem-KiteAI-blue.svg)](https://gokite.ai)
 [![Protocol](https://img.shields.io/badge/Protocol-x402-purple.svg)](https://x402.org)
 [![Network](https://img.shields.io/badge/Network-Kite_Testnet_(2368)-green.svg)](https://rpc-testnet.gokite.ai)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 > Decentralized Node Bandwidth Proof-of-Transit and QoS Verification Relayer
 
@@ -80,6 +80,19 @@ const result = engine.processOperation({
 
 console.log("Execution Digest:", result.payloadDigest);
 ```
+
+---
+
+## 🛡️ Input Validation & Defensive Error Handling
+
+The prover validates all boundary inputs before performing any cryptographic or state-mutating work, and fails fast with descriptive errors rather than propagating malformed data downstream:
+
+* **Configuration checks**: `agentId`, `accountAddress`, and `rpcEndpoint` are validated on initialization; empty or whitespace-only values are rejected.
+* **Numeric boundaries**: `settlementThreshold` must be a non-negative `bigint` and `timeoutMs` must be a positive, finite number.
+* **Receipt validation**: `X-Payment-Receipt` headers are checked for presence, expected encoding, and structural shape before signature verification.
+* **Operation parameters**: `action` must be a non-empty string and `parameters` must be a plain object; unsupported actions raise a typed error instead of silently succeeding.
+
+All validation errors are thrown synchronously from the public entry points, so callers can handle them without changing existing API signatures.
 
 ---
 
