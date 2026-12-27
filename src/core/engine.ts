@@ -42,8 +42,13 @@ export class DepinBandwidthProver {
    * @param payload - Arbitrary operation payload to be recorded and hashed.
    * @param receipt - Optional x402 payment receipt proving payment for the operation.
    * @returns The newly created execution record.
+   * @throws {TypeError} If `payload` is not a plain object.
    */
   public processOperation(payload: Record<string, unknown>, receipt?: X402Receipt): ExecutionRecord {
+    if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new TypeError("processOperation requires a non-null, non-array payload object");
+    }
+
     const id = `op_${crypto.randomBytes(8).toString("hex")}`;
     const payloadStr = JSON.stringify(payload);
     const digest = crypto.createHash("sha256").update(payloadStr).digest("hex");
