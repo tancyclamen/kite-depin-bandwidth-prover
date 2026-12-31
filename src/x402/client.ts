@@ -12,6 +12,13 @@ import { X402PaymentRequirement, X402Receipt } from "../types";
  * Receipts are authenticated with an HMAC-SHA256 keyed by `privateKey`; this is
  * a shared-secret scheme suitable for trusted relayer/payee pairs, not for
  * open on-chain settlement.
+ *
+ * Typical flow:
+ * 1. Receive an HTTP 402 response and pass its `WWW-Authenticate` header to
+ *    {@link parseChallenge}.
+ * 2. Build a receipt for the parsed requirement with {@link generateReceipt}.
+ * 3. The payee validates the receipt with {@link verifyReceipt} and, when full
+ *    cryptographic assurance is required, recomputes the HMAC signature.
  */
 export class X402PaymentHandler {
   private readonly privateKey: string;
@@ -37,6 +44,10 @@ export class X402PaymentHandler {
    * Surrounding quotes on values are stripped. `scheme`, `chainId` and
    * `network` default to `x402`, `2368` and `kite-testnet` respectively and are
    * not overridable from the header.
+   *
+   * Recognized keys are `payee`, `amount`, `token`, `nonce` and `expiry`;
+   * unknown keys and empty values are ignored. `amount` is parsed as a `BigInt`
+   * and `expiry` as a base-10 integer millisecond epoch timestamp.
    *
    * @param headerValue Raw `WWW-Authenticate` header value.
    * @returns The parsed requirement, including `payee`, `amount`, `nonce` and
@@ -97,6 +108,10 @@ export class X402PaymentHandler {
    * payer, payee, amount and nonce into a digest, which is signed with
    * HMAC-SHA256 using the configured `privateKey`.
    *
+   * The signed digest payload has the form
+   * `receiptId:payer:payee:amount:nonce:timestamp`, and the returned `signature`
+   * is the hex-encoded HMAC of that payload.
+   *
    * @param req Payment requirement previously produced by {@link parseChallenge}.
    * @returns A receipt containing the payer address, payee, amount, timestamp
    *   and hex-encoded signature.
@@ -127,7 +142,9 @@ export class X402PaymentHandler {
    *
    * Note: this helper does not recompute the HMAC signature; callers that need
    * full cryptographic verification must validate `receipt.signature` against
-   * the shared secret themselves.
+   * the shared secret themselves. It also does not check that the receipt's
+   * `receiptId` or `timestamp` are fresh, so replay protection is the caller's
+   * responsibility.
    *
    * @param receipt Receipt produced by {@link generateReceipt}.
    * @param req Payment requirement the receipt is being checked against.
@@ -145,25 +162,4 @@ export class X402PaymentHandler {
    * Case-insensitive check that the receipt's payee matches the requirement's.
    */
   private payeeMatches(receipt: X402Receipt, req: X402PaymentRequirement): boolean {
-    if (typeof receipt.payee !== "string" || typeof req.payee !== "string") return false;
-    return receipt.payee.toLowerCase() === req.payee.toLowerCase();
-  }
-
-  /**
-   * Check that both amounts are `bigint`, non-negative, and that the receipt
-   * covers at least the required amount.
-   */
-  private amountCoversRequirement(receipt: X402Receipt, req: X402PaymentRequirement): boolean {
-    if (typeof receipt.amount !== "bigint" || typeof req.amount !== "bigint") return false;
-    if (receipt.amount < 0n || receipt.amount < req.amount) return false;
-    return true;
-  }
-
-  /**
-   * Check that the requirement's expiry is a finite timestamp in the future.
-   */
-  private isWithinExpiry(req: X402PaymentRequirement): boolean {
-    if (!Number.isFinite(req.expiry)) return false;
-    return Date.now() <= req.expiry;
-  }
-}
+    if (typeof receipt.payee !==
