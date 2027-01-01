@@ -106,6 +106,33 @@ npx ts-node test/engine.test.ts
 
 All core state transitions and x402 payment handshakes are fully covered with deterministic assertions.
 
+### Edge-case assertions
+
+The suite also pins the fail-fast validation contract with `node:assert` boundary checks, so regressions in input handling surface immediately:
+
+```typescript
+import assert from "node:assert";
+import { DepinBandwidthProver } from "../src";
+
+// Empty / whitespace-only identifiers must be rejected on initialize()
+assert.throws(
+  () => new DepinBandwidthProver({ ...config, agentId: "   " }, key).initialize(),
+  /agentId/
+);
+
+// settlementThreshold must be a non-negative bigint
+assert.throws(
+  () => new DepinBandwidthProver({ ...config, settlementThreshold: -1n }, key).initialize(),
+  /settlementThreshold/
+);
+
+// parameters must be a plain object, not an array or null
+assert.throws(
+  () => engine.processOperation({ action: "agent_inference", parameters: [] as any }),
+  /parameters/
+);
+```
+
 ---
 
 ## 📄 License
